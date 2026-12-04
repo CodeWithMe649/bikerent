@@ -2,7 +2,7 @@
 class AppError extends Exception {}
 
 function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
-function peso($n): string { return 'Ã¢â€šÂ±' . number_format((float)$n, 2); }
+function peso($n): string { return '₱' . number_format((float)$n, 2); }
 function redirect(string $to): void { header('Location: ' . $to); exit; }
 function post(string $k): string { return trim((string)($_POST[$k] ?? '')); }
 
@@ -25,10 +25,10 @@ function csrf_check(): void {
 }
 
 /**
- * Alphanumeric primary keys, e.g. USR20260001, BIK20260105, RNT20260230.
- * Must be called INSIDE a transaction: the "FOR UPDATE" read locks the highest existing key
- * so two requests cannot be handed the same number at the same time.
- * ($table/$col are internal constants, never user input.)
+- Alphanumeric primary keys, e.g. USR20260001, BIK20260105, RNT20260230.
+- Must be called INSIDE a transaction: the "FOR UPDATE" read locks the highest existing key
+- so two requests cannot be handed the same number at the same time.
+- ($table/$col are internal constants, never user input.)
  */
 function next_id(PDO $pdo, string $table, string $col, string $prefix): string {
     $year = date('Y');
@@ -40,8 +40,8 @@ function next_id(PDO $pdo, string $table, string $col, string $prefix): string {
 }
 
 /**
- * Runs $fn inside START TRANSACTION ... COMMIT. Any exception triggers ROLLBACK.
- * Deadlocks (1213) and duplicate keys (1062) are retried a few times.
+- Runs $fn inside START TRANSACTION ... COMMIT. Any exception triggers ROLLBACK.
+- Deadlocks (1213) and duplicate keys (1062) are retried a few times.
  */
 function with_tx(PDO $pdo, callable $fn, int $tries = 3) {
     for ($i = 1; ; $i++) {
@@ -117,8 +117,8 @@ function validate_person(array $in): array {
     $o['id_type'] = trim((string)($in['id_type'] ?? ''));
     if (!in_array($o['id_type'], ID_TYPES, true)) throw new AppError('Choose a valid ID type.');
     $o['id_number'] = trim((string)($in['id_number'] ?? ''));
-    if (!preg_match('/^[A-Za-z0-9 \-\/]{5,40}$/', $o['id_number'])) throw new AppError('Enter a valid ID number (5Ã¢â‚¬â€œ40 letters/numbers).');
+    if (!preg_match('/^[A-Za-z0-9 \-\/]{5,40}$/', $o['id_number'])) throw new AppError('Enter a valid ID number (5–40 letters/numbers).');
     $o['address'] = trim((string)($in['address'] ?? ''));
-    if (strlen($o['address']) < 5 || strlen($o['address']) > 150) throw new AppError('Enter your address (5Ã¢â‚¬â€œ150 characters).');
+    if (strlen($o['address']) < 5 || strlen($o['address']) > 150) throw new AppError('Enter your address (5–150 characters).');
     return $o;
 }
