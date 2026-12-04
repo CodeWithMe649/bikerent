@@ -36,9 +36,6 @@ page_open('Create account', 'auth'); ?>
     <div class="mono eyebrow" style="margin-top:14px">QUICK 1-MINUTE SIGNUP</div>
     <h1>Ride today with <em>zero deposit</em>.</h1>
     <p>Verify your ID once and unlock instant checkouts across our entire bicycle fleet.</p>
-    <div style="margin: 14px 0; text-align: center;">
-      <img src="<?= BASE ?>/assets/img/bikes/bike_038.svg" alt="BikeRent Fleet" style="max-height: 115px; width: auto; filter: drop-shadow(0 8px 16px rgba(0,0,0,.45));">
-    </div>
     <div class="tiles">
       <div class="tile"><b>1 Valid ID Only</b><span>PhilSys, Driver’s License, School ID, or Passport</span></div>
       <div class="tile"><b>Instant Checkout</b><span>Book any available bike right after signing up</span></div>
