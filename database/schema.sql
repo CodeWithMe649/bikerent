@@ -35,7 +35,7 @@ CREATE TABLE bicycles (
   hourly_rate       DECIMAL(8,2) NOT NULL,
   late_fee_per_hour DECIMAL(8,2) NOT NULL,
   color             VARCHAR(20) NOT NULL,
-  photo             VARCHAR(60) NULL,
+  photo             MEDIUMTEXT NULL,
   status            ENUM('available','rented','maintenance') NOT NULL DEFAULT 'available',
   created_at        DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   model             VARCHAR(100) GENERATED ALWAYS AS (CONCAT(brand, ' ', model_name)) VIRTUAL,
