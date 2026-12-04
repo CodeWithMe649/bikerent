@@ -6,7 +6,11 @@ if (SETUP_KEY === 'change-this-key') { http_response_code(403); exit('Set a priv
 
 function run_setup(): void {
     $pdo = db();
-    foreach (array_filter(array_map('trim', explode(';', file_get_contents(__DIR__ . '/../database/schema.sql')))) as $stmt) $pdo->exec($stmt);
+    $sql = file_get_contents(__DIR__ . '/../database/schema.sql');
+    foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) {
+        if (preg_match('/^(CREATE\s+DATABASE|USE\s+)/i', $stmt)) continue;
+        $pdo->exec($stmt);
+    }
 
     mt_srand(2026);
     $year = date('Y'); $now = time();
@@ -110,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif (empty($_POST['confirm'])) $msg = 'Tick the box to confirm that all existing data will be erased.';
     else {
         try { run_setup(); $done = true; foreach (['users', 'bicycles', 'rentals', 'payments', 'issue_reports'] as $t) $counts[$t] = (int)db()->query("SELECT COUNT(*) FROM $t")->fetchColumn(); }
-        catch (Throwable $e) { $msg = 'Setup failed: ' . (DEBUG ? $e->getMessage() : 'check your database settings in config.php.'); }
+        catch (Throwable $e) { $msg = 'Setup failed: ' . $e->getMessage(); }
     }
 }
 page_open('Setup', 'auth'); ?>
