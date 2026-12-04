@@ -1,6 +1,6 @@
 <?php
 /** One-time installer: creates the tables (database/schema.sql) and seeds sample data. DELETE THIS FILE AFTER USE. */
-require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/../backend/includes/bootstrap.php';
 set_time_limit(300);
 if (SETUP_KEY === 'change-this-key') { http_response_code(403); exit('Set a private SETUP_KEY in config.php first, then reload this page.'); }
 
