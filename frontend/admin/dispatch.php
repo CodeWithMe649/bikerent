@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/../includes/bootstrap.php';
+require __DIR__ . '/../../backend/includes/bootstrap.php';
 require_role('admin'); csrf_check();
 try { $id = book_bike(post('user_id'), post('bike_id'), (int)post('hours')); flash("Rental $id started."); }
 catch (AppError $e) { flash($e->getMessage(), 'err'); }

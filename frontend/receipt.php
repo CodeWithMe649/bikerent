@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/../backend/includes/bootstrap.php';
 $me = current_user(); if (!$me) redirect(BASE . '/login.php');
 $st = db()->prepare("SELECT r.*, u.full_name, u.user_id AS uid, b.model, b.color, p.payment_id, p.payment_type, p.reference_no, p.amount, p.paid_at, a.full_name AS cashier
                      FROM rentals r JOIN users u ON u.user_id = r.user_id JOIN bicycles b ON b.bike_id = r.bike_id

@@ -1,6 +1,6 @@
 <?php
 // ---- UPDATED login.php ----
-require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/../backend/includes/bootstrap.php';
 if ($cu = current_user()) redirect(BASE . ($cu['role'] === 'admin' ? '/admin/' : '/rider/'));
 $err = ''; $email = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -25,16 +25,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 page_open('Sign in', 'auth'); ?>
 <div class="acard">
   <section class="aleft">
-    <div class="row sb"><?= brand('CITY BIKE RENTALS') ?><span class="ok-tag">● BIKES AVAILABLE</span></div>
+    <div class="row sb"><?= brand('CITY BIKE RENTALS') ?><span class="ok-tag" style="color: #facc15; background: rgba(250, 204, 21, 0.12); border-color: rgba(250, 204, 21, 0.3);">● BIKES AVAILABLE</span></div>
     <div class="mono eyebrow">RIDE IN MINUTES</div>
     <h1>Your next ride is <em>unlocked</em> in seconds.</h1>
     <p>Reserve mountain, hybrid, or city bikes online and track your ride in real time.</p>
-    <div style="margin: 14px 0; text-align: center;">
-      <img src="<?= BASE ?>/assets/img/bikes/bike_001.svg" alt="Featured Bicycle" style="max-height: 120px; width: auto; filter: drop-shadow(0 8px 16px rgba(0,0,0,.45));">
-    </div>
     <div class="tiles cols">
       <div class="tile"><b class="mono c-am">Live Ride Timer</b><span>Track your pass &amp; return time easily</span></div>
-      <div class="tile"><b class="mono c-gr">105+ Ready Bikes</b><span>Inspected daily for a smooth ride</span></div>
+      <div class="tile"><b class="mono c-am">105+ Ready Bikes</b><span>Inspected daily for a smooth ride</span></div>
     </div>
   </section>
   <section class="aright">

@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/../includes/bootstrap.php';
+require __DIR__ . '/../../backend/includes/bootstrap.php';
 $me = require_role('admin'); $pdo = db();
 $s = $pdo->query("SELECT COUNT(*) total, SUM(status='available') ready, SUM(status='rented') rented, SUM(status='maintenance') maint FROM bicycles")->fetch();
 $riders = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role='rider'")->fetchColumn();

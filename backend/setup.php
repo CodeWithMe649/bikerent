@@ -6,7 +6,7 @@ if (SETUP_KEY === 'change-this-key') { http_response_code(403); exit('Set a priv
 
 function run_setup(): void {
     $pdo = db();
-    foreach (array_filter(array_map('trim', explode(';', file_get_contents(__DIR__ . '/database/schema.sql')))) as $stmt) $pdo->exec($stmt);
+    foreach (array_filter(array_map('trim', explode(';', file_get_contents(__DIR__ . '/../database/schema.sql')))) as $stmt) $pdo->exec($stmt);
 
     mt_srand(2026);
     $year = date('Y'); $now = time();
@@ -39,7 +39,7 @@ function run_setup(): void {
         }
 
         // ---- BICYCLES (105) from database/bike_catalog.php (each has its own picture in assets/img/bikes) ----
-        $catalog = require __DIR__ . '/database/bike_catalog.php';
+        $catalog = require __DIR__ . '/../database/bike_catalog.php';
         $bikeIds = []; foreach ($catalog as $k => $_) $bikeIds[] = $id('BIK', $k + 1);
         $order = $bikeIds; shuffle($order);
         $activeBikes = array_slice($order, 0, 6); $maintBikes = array_slice($order, 6, 3);

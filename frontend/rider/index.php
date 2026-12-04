@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/../includes/bootstrap.php';
+require __DIR__ . '/../../backend/includes/bootstrap.php';
 $me = require_role('rider'); $pdo = db();
 $st = $pdo->prepare("SELECT SUM(status='active') active, SUM(status='returned') done FROM rentals WHERE user_id = ?");
 $st->execute([$me['user_id']]); $s = $st->fetch();

@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/../includes/bootstrap.php';
+require __DIR__ . '/../../backend/includes/bootstrap.php';
 $me = require_role('rider'); $pdo = db();
 $page = page_num(); $per = 15;
 $c = $pdo->prepare('SELECT COUNT(*) FROM rentals WHERE user_id = ?'); $c->execute([$me['user_id']]); $total = (int)$c->fetchColumn();

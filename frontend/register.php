@@ -1,6 +1,6 @@
 <?php
 // ---- UPDATED register.php ----
-require __DIR__ . '/includes/bootstrap.php';
+require __DIR__ . '/../backend/includes/bootstrap.php';
 if (current_user()) redirect(BASE . '/');
 $err = '';
 $v = ['first_name' => '', 'middle_name' => '', 'last_name' => '', 'birth_date' => '', 'email' => '', 'mobile_no' => '', 'id_type' => '', 'id_number' => '', 'address' => ''];

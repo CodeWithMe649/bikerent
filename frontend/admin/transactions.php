@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/../includes/bootstrap.php';
+require __DIR__ . '/../../backend/includes/bootstrap.php';
 require_role('admin'); $pdo = db();
 $q = trim((string)($_GET['q'] ?? '')); $page = page_num(); $per = 20; $like = "%$q%";
 $from = 'FROM payments p

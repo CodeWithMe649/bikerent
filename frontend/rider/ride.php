@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/../includes/bootstrap.php';
+require __DIR__ . '/../../backend/includes/bootstrap.php';
 $me = require_role('rider');
 $st = db()->prepare("SELECT r.rental_id, r.start_time, r.due_time, r.hours_booked, r.total_amount, b.bike_id, b.model, b.category, b.color, b.photo, b.late_fee_per_hour
                      FROM rentals r JOIN bicycles b ON b.bike_id = r.bike_id WHERE r.user_id = ? AND r.status = 'active'");

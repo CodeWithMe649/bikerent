@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . '/../includes/bootstrap.php';
+require __DIR__ . '/../../backend/includes/bootstrap.php';
 $me = require_role('rider'); csrf_check();
 try {
     $bike = strtoupper(post('bike_id')); $desc = post('description'); $type = post('issue_type'); $sev = post('severity');
