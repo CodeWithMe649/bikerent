@@ -2,7 +2,7 @@
 class AppError extends Exception {}
 
 function h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
-function peso($n): string { return '₱' . number_format((float)$n, 2); }
+function peso($n): string { return 'Ã¢â€šÂ±' . number_format((float)$n, 2); }
 function redirect(string $to): void { header('Location: ' . $to); exit; }
 function post(string $k): string { return trim((string)($_POST[$k] ?? '')); }
 
@@ -86,14 +86,14 @@ function save_bike_upload(string $field = 'photo_file'): ?string {
     $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);              // real content type, not the file name
     $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? null;
     if (!$ext) throw new AppError('Photo must be a JPG, PNG or WebP image.');
-    $dir = __DIR__ . '/../uploads/bikes';
+    $dir = __DIR__ . '/../../frontend/uploads/bikes';
     if (!is_dir($dir)) mkdir($dir, 0755, true);
     $name = 'up_' . bin2hex(random_bytes(8)) . '.' . $ext;
     if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $name)) throw new AppError('Could not save the photo on the server.');
     return $name;
 }
 function delete_bike_upload($photo): void {
-    if (is_string($photo) && preg_match('/^up_[a-f0-9]{16}\.(jpg|png|webp)$/', $photo)) @unlink(__DIR__ . '/../uploads/bikes/' . $photo);
+    if (is_string($photo) && preg_match('/^up_[a-f0-9]{16}\.(jpg|png|webp)$/', $photo)) @unlink(__DIR__ . '/../../frontend/uploads/bikes/' . $photo);
 }
 
 /** Validates the personal-detail fields shared by register.php and admin/users.php. Returns clean values. */
@@ -117,8 +117,8 @@ function validate_person(array $in): array {
     $o['id_type'] = trim((string)($in['id_type'] ?? ''));
     if (!in_array($o['id_type'], ID_TYPES, true)) throw new AppError('Choose a valid ID type.');
     $o['id_number'] = trim((string)($in['id_number'] ?? ''));
-    if (!preg_match('/^[A-Za-z0-9 \-\/]{5,40}$/', $o['id_number'])) throw new AppError('Enter a valid ID number (5–40 letters/numbers).');
+    if (!preg_match('/^[A-Za-z0-9 \-\/]{5,40}$/', $o['id_number'])) throw new AppError('Enter a valid ID number (5Ã¢â‚¬â€œ40 letters/numbers).');
     $o['address'] = trim((string)($in['address'] ?? ''));
-    if (strlen($o['address']) < 5 || strlen($o['address']) > 150) throw new AppError('Enter your address (5–150 characters).');
+    if (strlen($o['address']) < 5 || strlen($o['address']) > 150) throw new AppError('Enter your address (5Ã¢â‚¬â€œ150 characters).');
     return $o;
 }
