@@ -4,7 +4,7 @@
  * Pattern: START TRANSACTION -> SELECT ... FOR UPDATE (lock rows) -> checks -> writes -> COMMIT (or ROLLBACK).
  */
 
-/** Rent a bike. Locks the rider row and the bike row so two people can never rent the same bike. */
+/** Rent a bike immediately. Locks the rider row and the bike row so two people can never rent the same bike. */
 function book_bike(string $userId, string $bikeId, int $hours): string {
     if ($hours < 1 || $hours > 12) throw new AppError('Choose between 1 and 12 hours.');
     return with_tx(db(), function (PDO $pdo) use ($userId, $bikeId, $hours) {
@@ -13,15 +13,15 @@ function book_bike(string $userId, string $bikeId, int $hours): string {
         $u = $st->fetch();
         if (!$u || $u['role'] !== 'rider' || $u['status'] !== 'active') throw new AppError('Rider account not found or not active.');
 
-        $st = $pdo->prepare("SELECT COUNT(*) FROM rentals WHERE user_id = ? AND status = 'active'");
+        $st = $pdo->prepare("SELECT COUNT(*) FROM rentals WHERE user_id = ? AND status IN ('active','reserved')");
         $st->execute([$userId]);
-        if ((int)$st->fetchColumn() > 0) throw new AppError('This rider already has an active ride.');
+        if ((int)$st->fetchColumn() > 0) throw new AppError('This rider already has an active ride or pending reservation.');
 
         $st = $pdo->prepare('SELECT bike_id, status, hourly_rate FROM bicycles WHERE bike_id = ? FOR UPDATE'); // row lock #2
         $st->execute([$bikeId]);
         $b = $st->fetch();
         if (!$b) throw new AppError('Bicycle not found.');
-        if ($b['status'] !== 'available') throw new AppError('Sorry, that bike was just taken or is under maintenance.');
+        if ($b['status'] !== 'available') throw new AppError('Sorry, that bike was just taken, reserved, or is under maintenance.');
 
         $rid = next_id($pdo, 'rentals', 'rental_id', 'RNT');
         $rate = (float)$b['hourly_rate'];
@@ -30,6 +30,72 @@ function book_bike(string $userId, string $bikeId, int $hours): string {
             ->execute([$rid, $userId, $bikeId, $hours, $hours, $rate, $hours * $rate]);
         $pdo->prepare("UPDATE bicycles SET status = 'rented' WHERE bike_id = ?")->execute([$bikeId]);
         return $rid;
+    });
+}
+
+/** Reserve a bike for a scheduled pickup time (used by both Rider and Admin). */
+function reserve_bike(string $userId, string $bikeId, string $pickupTime, int $hours): string {
+    if ($hours < 1 || $hours > 12) throw new AppError('Choose between 1 and 12 hours.');
+    $dt = DateTime::createFromFormat('Y-m-d\TH:i', $pickupTime) ?: DateTime::createFromFormat('Y-m-d H:i:s', $pickupTime);
+    if (!$dt) throw new AppError('Choose a valid pickup date and time.');
+    $now = new DateTime();
+    if ($dt < (clone $now)->modify('-5 minutes')) throw new AppError('Pickup time cannot be in the past.');
+    if ($dt > (clone $now)->modify('+14 days')) throw new AppError('Reservations can only be made up to 14 days in advance.');
+
+    $startSql = $dt->format('Y-m-d H:i:s');
+    $dueSql   = (clone $dt)->modify("+{$hours} hours")->format('Y-m-d H:i:s');
+
+    return with_tx(db(), function (PDO $pdo) use ($userId, $bikeId, $startSql, $dueSql, $hours) {
+        $st = $pdo->prepare('SELECT user_id, role, status FROM users WHERE user_id = ? FOR UPDATE');
+        $st->execute([$userId]);
+        $u = $st->fetch();
+        if (!$u || $u['role'] !== 'rider' || $u['status'] !== 'active') throw new AppError('Rider account not found or not active.');
+
+        $st = $pdo->prepare("SELECT COUNT(*) FROM rentals WHERE user_id = ? AND status IN ('active','reserved')");
+        $st->execute([$userId]);
+        if ((int)$st->fetchColumn() > 0) throw new AppError('This rider already has an active ride or pending reservation.');
+
+        $st = $pdo->prepare('SELECT bike_id, status, hourly_rate FROM bicycles WHERE bike_id = ? FOR UPDATE');
+        $st->execute([$bikeId]);
+        $b = $st->fetch();
+        if (!$b) throw new AppError('Bicycle not found.');
+        if ($b['status'] !== 'available') throw new AppError('Sorry, that bike is already reserved, rented, or under maintenance.');
+
+        $rid  = next_id($pdo, 'rentals', 'rental_id', 'RNT');
+        $rate = (float)$b['hourly_rate'];
+        $pdo->prepare("INSERT INTO rentals (rental_id,user_id,bike_id,start_time,due_time,hours_booked,rate_applied,total_amount,status)
+                       VALUES (?,?,?,?,?,?,?,?,'reserved')")
+            ->execute([$rid, $userId, $bikeId, $startSql, $dueSql, $hours, $rate, $hours * $rate]);
+        $pdo->prepare("UPDATE bicycles SET status = 'reserved' WHERE bike_id = ?")->execute([$bikeId]);
+        return $rid;
+    });
+}
+
+/** Admin converts a pending reservation into an active ride when the rider arrives. */
+function start_reservation(string $rentalId): void {
+    with_tx(db(), function (PDO $pdo) use ($rentalId) {
+        $st = $pdo->prepare("SELECT rental_id, bike_id, hours_booked, status FROM rentals WHERE rental_id = ? FOR UPDATE");
+        $st->execute([$rentalId]);
+        $r = $st->fetch();
+        if (!$r || $r['status'] !== 'reserved') throw new AppError('Reservation not found or already processed.');
+
+        $pdo->prepare("UPDATE rentals SET status = 'active', start_time = NOW(), due_time = DATE_ADD(NOW(), INTERVAL ? HOUR) WHERE rental_id = ?")
+            ->execute([(int)$r['hours_booked'], $rentalId]);
+        $pdo->prepare("UPDATE bicycles SET status = 'rented' WHERE bike_id = ?")->execute([$r['bike_id']]);
+    });
+}
+
+/** Cancel a pending reservation (by Rider for their own booking, or by Admin). */
+function cancel_reservation(string $rentalId, ?string $riderId = null): void {
+    with_tx(db(), function (PDO $pdo) use ($rentalId, $riderId) {
+        $st = $pdo->prepare("SELECT rental_id, user_id, bike_id, status FROM rentals WHERE rental_id = ? FOR UPDATE");
+        $st->execute([$rentalId]);
+        $r = $st->fetch();
+        if (!$r || $r['status'] !== 'reserved') throw new AppError('Reservation not found or cannot be cancelled.');
+        if ($riderId !== null && $r['user_id'] !== $riderId) throw new AppError('You cannot cancel another rider\'s reservation.');
+
+        $pdo->prepare("UPDATE rentals SET status = 'cancelled' WHERE rental_id = ?")->execute([$rentalId]);
+        $pdo->prepare("UPDATE bicycles SET status = 'available' WHERE bike_id = ?")->execute([$r['bike_id']]);
     });
 }
 

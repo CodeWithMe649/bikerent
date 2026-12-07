@@ -1,10 +1,18 @@
 <?php
 require __DIR__ . '/../../backend/includes/bootstrap.php';
 $me = require_role('rider'); $pdo = db();
-$st = $pdo->prepare("SELECT SUM(status='active') active, SUM(status='returned') done FROM rentals WHERE user_id = ?");
+$st = $pdo->prepare("SELECT SUM(status='active') active, SUM(status='returned') done, SUM(status='reserved') reserved FROM rentals WHERE user_id = ?");
 $st->execute([$me['user_id']]); $s = $st->fetch();
+
+$resStmt = $pdo->prepare("SELECT r.rental_id, r.bike_id, r.start_time, r.due_time, r.hours_booked, r.total_amount, b.model, b.color
+                          FROM rentals r JOIN bicycles b ON b.bike_id = r.bike_id
+                          WHERE r.user_id = ? AND r.status = 'reserved' LIMIT 1");
+$resStmt->execute([$me['user_id']]);
+$myRes = $resStmt->fetch();
+
 $free = (int)$pdo->query("SELECT COUNT(*) FROM bicycles WHERE status='available'")->fetchColumn();
 $bikes = $pdo->query("SELECT bike_id, brand, model_name, model, category, color, photo, hourly_rate, late_fee_per_hour FROM bicycles WHERE status='available' ORDER BY bike_id DESC")->fetchAll();
+$defaultPickup = date('Y-m-d\TH:i', strtotime('+1 hour'));
 rider_open('index.php', 'Browse Bikes'); ?>
 <section class="hero">
   <div class="row sb">
@@ -13,12 +21,32 @@ rider_open('index.php', 'Browse Bikes'); ?>
   </div>
   <div class="stats">
     <div class="stat"><span class="mono">Riding now</span><b class="c-am"><?= (int)$s['active'] ?></b></div>
+    <div class="stat"><span class="mono">Reserved</span><b class="c-am"><?= (int)$s['reserved'] ?></b></div>
     <div class="stat"><span class="mono">Past rides</span><b class="c-gr"><?= (int)$s['done'] ?></b></div>
     <div class="stat"><span class="mono">Bikes ready</span><b><?= $free ?></b></div>
   </div>
 </section>
+
+<?php if ($myRes): ?>
+<section class="hero" style="margin-top:16px;border:1px solid var(--am)">
+  <div class="row sb">
+    <div>
+      <div class="mono c-am">PENDING RESERVATION · <?= h($myRes['rental_id']) ?></div>
+      <h3 style="margin-top:4px"><?= h($myRes['model']) ?> (<?= h($myRes['bike_id']) ?> · <?= h($myRes['color']) ?>)</h3>
+      <p class="mut" style="margin-top:4px">Pickup: <b><?= date('M j, Y · g:i A', strtotime($myRes['start_time'])) ?></b> · Duration: <b><?= (int)$myRes['hours_booked'] ?> hr(s)</b> · Est. Total: <b><?= peso($myRes['total_amount']) ?></b></p>
+    </div>
+    <form method="post" action="<?= BASE ?>/rider/rent.php" onsubmit="return confirm('Cancel this reservation?');">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="cancel_reservation">
+      <input type="hidden" name="rental_id" value="<?= h($myRes['rental_id']) ?>">
+      <button class="btn light">Cancel Reservation</button>
+    </form>
+  </div>
+</section>
+<?php endif; ?>
+
 <section class="cat" id="catalog">
-  <div><h3>Available Bikes</h3><span class="mut">Choose any available bike below to start riding right away</span></div>
+  <div><h3>Available Bikes</h3><span class="mut">Choose any available bike below to rent now or reserve ahead</span></div>
   <div class="row"><input id="cs" type="search" placeholder="Search bike name, color, or code…" aria-label="Search bikes">
     <div class="chips"><button class="on" data-cat="">All</button><button data-cat="Mountain">Mountain</button><button data-cat="Hybrid">Hybrid</button><button data-cat="City">City</button></div></div>
 </section>
@@ -30,22 +58,33 @@ rider_open('index.php', 'Browse Bikes'); ?>
     <div class="mono mut" style="margin-top:12px"><?= h($b['category']) ?> · <?= h($b['color']) ?></div><h3><?= h($b['model']) ?></h3>
     <div class="cta"><div><div class="mono mut">Price per hour</div><b style="font:700 18px var(--m)"><?= peso($b['hourly_rate']) ?>/hr</b></div>
       <div class="row" style="flex-wrap:nowrap"><button class="btn light" data-specs="<?= h(json_encode(['id' => $b['bike_id'], 'model' => $b['model'], 'brand' => $b['brand'], 'category' => $b['category'], 'color' => $b['color'], 'rate' => peso($b['hourly_rate']) . '/hr', 'late' => peso($b['late_fee_per_hour']) . '/hr', 'img' => $img])) ?>">Details</button>
-      <button class="btn amber" data-open="rentDlg" data-bike="<?= h($b['bike_id']) ?>" data-model="<?= h($b['model']) ?>" data-rate="<?= h($b['hourly_rate']) ?>">Rent Now</button></div></div>
+      <button class="btn amber" data-open="rentDlg" data-bike="<?= h($b['bike_id']) ?>" data-model="<?= h($b['model']) ?>" data-rate="<?= h($b['hourly_rate']) ?>">Book / Reserve</button></div></div>
   </article>
 <?php endforeach; ?>
 </div>
 <p id="cnone" class="empty" hidden>No bikes match your search. Try another bike name, color, or category.</p>
-<?php if (!$bikes): ?><p class="empty">All bikes are currently out on rides. Please check back soon!</p><?php endif; ?>
+<?php if (!$bikes): ?><p class="empty">All bikes are currently reserved or out on rides. Please check back soon!</p><?php endif; ?>
 
 <dialog id="specsDlg"><img id="specImg" class="bphoto" alt="" width="320" height="200">
   <h2 data-f="model" style="margin-top:12px"></h2>
   <dl class="specs"><dt>Bike Code</dt><dd data-f="id"></dd><dt>Brand</dt><dd data-f="brand"></dd><dt>Style</dt><dd data-f="category"></dd><dt>Color</dt><dd data-f="color"></dd><dt>Price per hour</dt><dd data-f="rate"></dd><dt>Overtime rate</dt><dd data-f="late"></dd></dl>
-  <div class="row"><button class="btn amber" id="specRent">Rent this bike</button><button class="btn light" data-close>Close</button></div></dialog>
-<dialog id="rentDlg"><h2>Rent <span id="rentName"></span></h2>
+  <div class="row"><button class="btn amber" id="specRent">Rent or Reserve</button><button class="btn light" data-close>Close</button></div></dialog>
+
+<dialog id="rentDlg"><h2>Book <span id="rentName"></span></h2>
   <form method="post" action="<?= BASE ?>/rider/rent.php" id="rentForm"><?= csrf_field() ?><input type="hidden" name="bike_id">
+    <label class="field"><span>Booking Type</span>
+      <select name="action" id="bookMode" onchange="document.getElementById('pickupWrap').hidden = (this.value !== 'reserve'); document.getElementById('bookSubmitBtn').textContent = (this.value === 'reserve' ? 'Confirm Reservation' : 'Confirm & Start Ride');">
+        <option value="rent">Rent Now (Start riding immediately)</option>
+        <option value="reserve">Reserve for Later (Schedule pickup)</option>
+      </select>
+    </label>
+    <label class="field" id="pickupWrap" hidden><span>Pickup Date &amp; Time</span>
+      <input type="datetime-local" name="pickup_time" value="<?= h($defaultPickup) ?>">
+    </label>
     <label class="field"><span>How long would you like to ride?</span><select name="hours"><?php foreach ([1,2,3,4,5,6,8,10,12] as $h): ?><option value="<?= $h ?>"><?= $h ?> hour<?= $h > 1 ? 's' : '' ?></option><?php endforeach; ?></select></label>
     <p>Estimated total: <b id="rentTotal"></b> <span class="mut">(Pay at the station when you return. Returning late adds an hourly overtime fee.)</span></p>
-    <div class="row"><button class="btn amber">Confirm &amp; Start Ride</button><button type="button" class="btn light" data-close>Cancel</button></div></form></dialog>
+    <div class="row"><button class="btn amber" id="bookSubmitBtn">Confirm &amp; Start Ride</button><button type="button" class="btn light" data-close>Cancel</button></div></form></dialog>
+
 <dialog id="reportDlg"><h2>Report a Bike Problem</h2>
   <form method="post" action="<?= BASE ?>/rider/report.php"><?= csrf_field() ?>
     <label class="field"><span>Bike Code</span><input name="bike_id" placeholder="e.g., BIK20260012" pattern="BIK[0-9]{8}" required></label>
