@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y libpng-dev libjpeg-dev libwebp-dev \
     && a2enmod rewrite headers
 
 COPY . /var/www/
-COPY php.ini /usr/local/etc/php/conf.d/bikerent.ini
+COPY docker-php.ini /usr/local/etc/php/conf.d/bikerent.ini
 
 RUN sed -i 's|/var/www/html|/var/www/frontend|g' /etc/apache2/sites-available/000-default.conf \
     && printf '<Directory /var/www/frontend>\nAllowOverride All\nRequire all granted\n</Directory>\n' > /etc/apache2/conf-available/bikerent.conf \
