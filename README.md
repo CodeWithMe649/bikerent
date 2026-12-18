@@ -1,54 +1,59 @@
 # BikeRent – Bicycle Rental Management System (PHP + MySQL)
 
-PHP 7.4+/8.x · MySQL/MariaDB (InnoDB) · HTML/CSS/JavaScript · no framework, no Composer.
+A full-stack bicycle rental and reservation management system built with **PHP 8.2 (Apache)**, **MySQL 8.0 (InnoDB)**, **HTML**, **CSS**, and **JavaScript** — no framework, no Composer.
 
-## Run locally (XAMPP / Laragon / `php -S`)
+- **Live Website:** https://bikerent-4tyt.onrender.com/login.php
+
+## Project Structure
+
+- `backend/` — Server-side PHP configuration and core logic
+  - `includes/` — `.htaccess`, `auth.php`, `bootstrap.php`, `db.php`, `helpers.php`, `service.php`, `ui.php`
+  - `tools/` — Utility scripts
+  - `config.example.php` — Environment-based configuration template
+  - `config.php` — Database & app configuration (excluded from Git)
+  - `setup.php` — One-time database installer and seeder
+- `database/` — `.htaccess`, `schema.sql`, `bike_catalog.php` (105 seeded bikes)
+- `frontend/` — Public web root (`/var/www/frontend` in Docker)
+  - `admin/` — `index.php`, `bicycles.php`, `dispatch.php`, `issues.php`, `settle.php`, `transactions.php`, `users.php`
+  - `rider/` — `index.php`, `log.php`, `rent.php`, `report.php`, `ride.php`
+  - `assets/` — Static CSS, JavaScript, and bike images
+  - `uploads/` — `bikes/` and `.htaccess` (plus `ids/` created in Docker)
+  - Shared pages — `index.php`, `login.php`, `logout.php`, `receipt.php`, `register.php`
+- `Dockerfile` — Builds `php:8.2-apache`, installs `pdo`, `pdo_mysql`, and `gd` (JPEG/WebP/PNG), enables `rewrite` and `headers`, copies `docker-php.ini`, sets document root to `/var/www/frontend`, and sets permissions on `uploads/bikes` and `uploads/ids`
+- `docker-php.ini` — Custom PHP configuration copied to `/usr/local/etc/php/conf.d/bikerent.ini`
+- `.htaccess` — Apache routing and HTTPS redirect rules
+- `.gitignore` — Excludes sensitive/local files from version control
+
+## Database Overview (MySQL 8.0)
+
+Hosted on **Filess.io** (`MySQL 8.0.46-37`, database: `bikerent_personalus`, port `61032`) with **5 tables**:
+
+- `bicycles` (105 rows)
+- `issue_reports` (112 rows)
+- `payments` (226 rows)
+- `rentals` (239 rows)
+- `users` (104 rows)
+
+## Key Features
+
+- **Rider Portal:** Sign in or register, browse 105+ ready bikes, rent bicycles online, track live ride timers, view ride logs and receipts, and report issues.
+- **Admin Portal:** Manage the dashboard, dispatch and settle rentals, perform CRUD on bicycles and users, review transactions, and handle issue reports.
+- **Permanent Photo Storage:** Uploaded bike photos are stored in MySQL using `MEDIUMTEXT` so they persist across deployments.
+- **Security & Reliability:** PDO prepared statements, CSRF protection, session-based RBAC, and transactional locks for rent/settle operations.
+
+## Deployment (Render + Docker)
+
+1. Connect this GitHub repository to **Render** using the included `Dockerfile`.
+2. Apache serves the app directly from `/var/www/frontend` with `docker-php.ini` loaded into PHP.
+3. Configure your external **MySQL** (Filess.io) connection environment variables in Render (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `SETUP_KEY`).
+4. Render provides HTTPS automatically.
+
+## Run Locally (XAMPP / Laragon / php -S)
+
 1. Create an empty MySQL database named `bikerent`.
-2. Edit `config.php` (DB user/password, and a private `SETUP_KEY`).
-3. Put the folder in `htdocs` (or run `php -S localhost:8000` inside it).
-4. Open `/setup.php`, enter your key, tick the box, click **Install database**. Then **delete `setup.php`**.
-5. Sign in:
-   - Admin: `christian@example.com` / `Admin@2026`
-   - Rider: `kay@example.com` / `Rider@2026` (all seeded riders use `Rider@2026`)
-
-## Bike pictures
-All 105 bikes come with their own picture (`assets/img/bikes/bike_001.svg … bike_105.svg`), shown in the rider catalog,
-admin dashboard, Bicycles page (picture grid) and ride pages. To use real photos: **Admin → Bicycles → Edit → upload a JPG/PNG/WebP (max 2 MB)**.
-Make sure `uploads/bikes/` is writable by PHP (chmod 755/775). Regenerate the illustrations with `python3 tools/make_bikes.py`.
-
-## Upgrading from the first version
-The database structure changed (ERD: names split, bike brand/color/late fee, payment type/reference, issue type/severity…).
-Open `/setup.php` again to rebuild and reseed everything (**this erases the old data**), then delete `setup.php`.
-
-## Deploy (HTTPS required by the course)
-**Hostinger / Bluehost / InfinityFree (PHP + MySQL hosting):**
-1. In the hosting panel create a MySQL database + user. Note host, name, user, password.
-2. Upload the project files to `public_html` (File Manager, FTP, or Git deploy from your GitHub repo).
-3. Put the DB details and a private `SETUP_KEY` in `config.php`, open `https://yourdomain/setup.php`, install, delete `setup.php`.
-4. Enable the free SSL certificate in the panel. `.htaccess` redirects all HTTP to HTTPS.
-
-**Render (Docker):** the included `Dockerfile` runs the app on Apache. Use an external MySQL (e.g. Aiven, Railway) and set
-`DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS, SETUP_KEY` as environment variables. Render provides HTTPS automatically.
-
-## GitHub
-```bash
-git init && git add . && git commit -m "BikeRent: PHP + MySQL"
-git branch -M main && git remote add origin https://github.com/<you>/bikerent.git && git push -u origin main
-```
-Commit often with clear messages so every member shows up in the history. Don't commit real passwords:
-keep production DB values in environment variables or a server-only `config.php`.
-
-## Folder map
-| Path | Purpose |
-|---|---|
-| `config.php` | DB + app settings |
-| `includes/` | `db.php` (PDO), `helpers.php` (CSRF, IDs, transactions), `auth.php` (sessions, RBAC), `service.php` (rent/settle with locks), `ui.php` (layout) |
-| `database/schema.sql` | 5 tables, keys, foreign keys · `database/bike_catalog.php` = the 105 seeded bikes |
-| `login.php` `register.php` `logout.php` `receipt.php` | shared pages |
-| `rider/` | catalog, active ride, ride log, rent, report issue |
-| `admin/` | dashboard, settle, dispatch, bicycles (CRUD), users (CRUD), transactions (JOINs), issues |
-| `setup.php` | one-time installer + seeder (delete afterwards) |
-| `assets/img/bikes/` | the 105 bike pictures (+ 3 category placeholders) |
-| `uploads/bikes/` | photos uploaded by admins |
-| `tools/` | `make_bikes.py` (pictures + catalog), `make_erd.py` (ERD) |
-| `docs/` | `PROJECT_DOCUMENTATION.md`, `ERD.png`, `ERD.svg`, `bike_pictures_all_105.jpg` |
+2. Copy `backend/config.example.php` to `backend/config.php` and set your local DB credentials and `SETUP_KEY`.
+3. Point your web server document root to `frontend/` (or run `php -S localhost:8000 -t frontend`).
+4. Open `setup.php` to install and seed the database, then remove or restrict `setup.php`.
+3. Copy `backend/config.example.php` to `backend/config.php` and set your local DB credentials and `SETUP_KEY`.
+4. Point your web server document root to `frontend/` (or run `php -S localhost:8000 -t frontend`).
+5. Open `setup.php` to install and seed the database, then remove or restrict `setup.php`.
