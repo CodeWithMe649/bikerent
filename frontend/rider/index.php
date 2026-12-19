@@ -13,6 +13,14 @@ $resStmt = $pdo->prepare("SELECT r.rental_id, r.bike_id, r.start_time, r.due_tim
 $resStmt->execute([$me['user_id']]);
 $myReservations = $resStmt->fetchAll();
 
+// Fetch bike maintenance / replaced-parts history from issue_reports
+$histStmt = $pdo->query("SELECT bike_id, issue_type, description, status FROM issue_reports ORDER BY reported_at DESC");
+$bikeHistory = [];
+foreach ($histStmt->fetchAll() as $hr) {
+    $label = ucfirst($hr['issue_type']) . ' (' . $hr['status'] . '): ' . $hr['description'];
+    $bikeHistory[$hr['bike_id']][] = $label;
+}
+
 $free = (int)$pdo->query("SELECT COUNT(*) FROM bicycles WHERE status='available'")->fetchColumn();
 $bikes = $pdo->query("SELECT bike_id, brand, model_name, model, category, color, photo, hourly_rate, late_fee_per_hour FROM bicycles WHERE status='available' ORDER BY bike_id DESC")->fetchAll();
 $defaultPickup = date('Y-m-d\TH:i', strtotime('+1 hour'));
@@ -41,11 +49,11 @@ rider_open('index.php', 'Browse Bikes'); ?>
         Duration: <b><?= (int)$myRes['hours_booked'] ?> hr(s)</b> ·
         Est. Total: <b><?= peso($myRes['total_amount']) ?></b>
         <?php if (!empty($myRes['reference_no'])): ?>
-          · GCash Deposit: <b><?= peso($myRes['deposit_paid']) ?></b> (Ref: <code><?= h($myRes['reference_no']) ?></code>)
+          · GCash Downpayment: <b><?= peso($myRes['deposit_paid']) ?></b> (Ref: <code><?= h($myRes['reference_no']) ?></code> · Non-refundable)
         <?php endif; ?>
       </p>
     </div>
-    <form method="post" action="<?= BASE ?>/rider/rent.php" onsubmit="return confirm('Cancel this reservation?');">
+    <form method="post" action="<?= BASE ?>/rider/rent.php" onsubmit="return confirm('Cancel this reservation? Note: Reservation downpayments are non-refundable.');">
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="cancel_reservation">
       <input type="hidden" name="rental_id" value="<?= h($myRes['rental_id']) ?>">
@@ -61,14 +69,20 @@ rider_open('index.php', 'Browse Bikes'); ?>
     <div class="chips"><button class="on" data-cat="">All</button><button data-cat="Mountain">Mountain</button><button data-cat="Hybrid">Hybrid</button><button data-cat="City">City</button></div></div>
 </section>
 <div class="bikes">
-<?php foreach ($bikes as $b): $img = bike_photo($b['photo'], $b['category']); ?>
+<?php foreach ($bikes as $b):
+  $img = bike_photo($b['photo'], $b['category']);
+  $histList = $bikeHistory[$b['bike_id']] ?? [];
+  $histText = $histList ? implode('; ', array_slice($histList, 0, 5)) : 'None (no replaced parts or reported issues)';
+?>
   <article class="bike" data-q="<?= h(strtolower($b['bike_id'] . ' ' . $b['model'] . ' ' . $b['color'])) ?>" data-cat="<?= h($b['category']) ?>">
     <img class="bphoto" src="<?= h($img) ?>" alt="<?= h($b['model'] . ', ' . $b['color']) ?>" width="320" height="200" loading="lazy">
     <div class="top"><span class="bid"><?= h($b['bike_id']) ?></span><span class="tag available">Ready</span></div>
     <div class="mono mut" style="margin-top:12px"><?= h($b['category']) ?> · <?= h($b['color']) ?></div><h3><?= h($b['model']) ?></h3>
     <div class="cta"><div><div class="mono mut">Price per hour</div><b style="font:700 18px var(--m)"><?= peso($b['hourly_rate']) ?>/hr</b></div>
-      <div class="row" style="flex-wrap:nowrap"><button class="btn light" data-specs="<?= h(json_encode(['id' => $b['bike_id'], 'model' => $b['model'], 'brand' => $b['brand'], 'category' => $b['category'], 'color' => $b['color'], 'rate' => peso($b['hourly_rate']) . '/hr', 'late' => peso($b['late_fee_per_hour']) . '/hr', 'img' => $img])) ?>">Details</button>
-      <button class="btn amber" data-open="rentDlg" data-bike="<?= h($b['bike_id']) ?>" data-model="<?= h($b['model']) ?>" data-rate="<?= h($b['hourly_rate']) ?>">Book / Reserve</button></div></div>
+      <div class="row" style="flex-wrap:nowrap">
+        <button class="btn light" onclick="showBikeHistory(<?= h(json_encode($histText)) ?>)" data-specs="<?= h(json_encode(['id' => $b['bike_id'], 'model' => $b['model'], 'brand' => $b['brand'], 'category' => $b['category'], 'color' => $b['color'], 'rate' => peso($b['hourly_rate']) . '/hr', 'late' => peso($b['late_fee_per_hour']) . '/hr', 'img' => $img])) ?>">Details</button>
+        <button class="btn amber" data-open="rentDlg" data-bike="<?= h($b['bike_id']) ?>" data-model="<?= h($b['model']) ?>" data-rate="<?= h($b['hourly_rate']) ?>" onclick="window.currentBikeRate = <?= (float)$b['hourly_rate'] ?>; toggleReserveUI();">Book / Reserve</button>
+      </div></div>
   </article>
 <?php endforeach; ?>
 </div>
@@ -77,7 +91,15 @@ rider_open('index.php', 'Browse Bikes'); ?>
 
 <dialog id="specsDlg"><img id="specImg" class="bphoto" alt="" width="320" height="200">
   <h2 data-f="model" style="margin-top:12px"></h2>
-  <dl class="specs"><dt>Bike Code</dt><dd data-f="id"></dd><dt>Brand</dt><dd data-f="brand"></dd><dt>Style</dt><dd data-f="category"></dd><dt>Color</dt><dd data-f="color"></dd><dt>Price per hour</dt><dd data-f="rate"></dd><dt>Overtime rate</dt><dd data-f="late"></dd></dl>
+  <dl class="specs">
+    <dt>Bike Code</dt><dd data-f="id"></dd>
+    <dt>Brand</dt><dd data-f="brand"></dd>
+    <dt>Style</dt><dd data-f="category"></dd>
+    <dt>Color</dt><dd data-f="color"></dd>
+    <dt>Price per hour</dt><dd data-f="rate"></dd>
+    <dt>Overtime rate</dt><dd data-f="late"></dd>
+    <dt>Bike History / Replaced Parts</dt><dd id="specHistory">None</dd>
+  </dl>
   <div class="row"><button class="btn amber" id="specRent">Rent or Reserve</button><button class="btn light" data-close>Close</button></div></dialog>
 
 <dialog id="rentDlg"><h2>Book <span id="rentName"></span></h2>
@@ -85,7 +107,7 @@ rider_open('index.php', 'Browse Bikes'); ?>
     <label class="field"><span>Booking Type</span>
       <select name="action" id="bookMode" onchange="toggleReserveUI()">
         <option value="rent">Rent Now (Start riding immediately)</option>
-        <option value="reserve">Reserve for Later (GCash deposit required)</option>
+        <option value="reserve">Reserve for Later (50% GCash downpayment required)</option>
       </select>
     </label>
     <label class="field" id="pickupWrap" hidden><span>Pickup Date &amp; Time</span>
@@ -98,13 +120,14 @@ rider_open('index.php', 'Browse Bikes'); ?>
     </label>
 
     <div id="gcashWrap" hidden style="padding:12px;border:1px solid var(--am);border-radius:8px;margin-bottom:12px;background:rgba(245,158,11,0.08)">
-      <div class="mono c-am" style="margin-bottom:4px">GCASH RESERVATION PAYMENT</div>
+      <div class="mono c-am" style="margin-bottom:4px">GCASH RESERVATION PAYMENT (50% DOWNPAYMENT)</div>
       <p style="margin:0 0 8px;font-size:14px">
-        Send at least <b id="minDepositTxt">₱100.00</b> (₱<?= MIN_RES_FEE_PER_HOUR ?>/hr × hours) to:<br>
-        GCash Number: <b style="font-size:16px"><?= GCASH_NUMBER ?></b>
+        Send at least <b id="minDepositTxt">₱85.00</b> (50% downpayment) to:<br>
+        GCash Number: <b style="font-size:16px"><?= GCASH_NUMBER ?></b><br>
+        <span style="color:#b45309;font-size:12px"><b>Note:</b> Reservation payments are strictly <b>non-refundable</b>.</span>
       </p>
       <label class="field"><span>Reservation Payment Amount (₱)</span>
-        <input type="number" step="0.01" name="deposit_amount" id="depositInput" placeholder="e.g., 100">
+        <input type="number" step="0.01" name="deposit_amount" id="depositInput" placeholder="e.g., 85.00">
       </label>
       <label class="field"><span>GCash Reference Number</span>
         <input type="text" name="gcash_ref" id="gcashRefInput" placeholder="Enter 6–30 digit GCash reference no." pattern="[A-Za-z0-9]{6,30}">
@@ -125,15 +148,21 @@ rider_open('index.php', 'Browse Bikes'); ?>
     <div class="row"><button class="btn amber">Submit Report</button><button type="button" class="btn light" data-close>Cancel</button></div></form></dialog>
 
 <script>
+window.currentBikeRate = 170;
+function showBikeHistory(text) {
+  document.getElementById('specHistory').textContent = text;
+}
 function toggleReserveUI() {
   const isRes = document.getElementById('bookMode').value === 'reserve';
   const hrs = parseInt(document.getElementById('rentHours').value || '1', 10);
-  const minDep = hrs * <?= MIN_RES_FEE_PER_HOUR ?>;
+  const total = hrs * (window.currentBikeRate || 0);
+  const minDep = Math.round(total * <?= MIN_RES_DOWNPAYMENT_RATE ?> * 100) / 100;
   document.getElementById('pickupWrap').hidden = !isRes;
   document.getElementById('gcashWrap').hidden = !isRes;
   document.getElementById('gcashRefInput').required = isRes;
   document.getElementById('depositInput').required = isRes;
-  document.getElementById('depositInput').min = minDep;
+  document.getElementById('depositInput').min = minDep.toFixed(2);
+  document.getElementById('depositInput').max = total.toFixed(2);
   document.getElementById('depositInput').value = minDep.toFixed(2);
   document.getElementById('minDepositTxt').textContent = '₱' + minDep.toFixed(2);
   document.getElementById('bookSubmitBtn').textContent = isRes ? 'Confirm Reservation' : 'Confirm & Start Ride';

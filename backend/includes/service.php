@@ -35,7 +35,7 @@ function book_bike(string $userId, string $bikeId, int $hours): string {
     });
 }
 
-/** Reserve a bike for a scheduled pickup time with GCash reservation deposit (min ₱100/hr). */
+/** Reserve a bike for a scheduled pickup time with at least 50% GCash downpayment (non-refundable). */
 function reserve_bike(string $userId, string $bikeId, string $pickupTime, int $hours, string $gcashRef = '', float $deposit = 0.0): string {
     if ($hours < 1 || $hours > 12) throw new AppError('Choose between 1 and 12 hours.');
     $dt = DateTime::createFromFormat('Y-m-d\TH:i', $pickupTime) ?: DateTime::createFromFormat('Y-m-d H:i:s', $pickupTime);
@@ -44,11 +44,6 @@ function reserve_bike(string $userId, string $bikeId, string $pickupTime, int $h
     if ($dt < (clone $now)->modify('-5 minutes')) throw new AppError('Pickup time cannot be in the past.');
     if ($dt > (clone $now)->modify('+14 days')) throw new AppError('Reservations can only be made up to 14 days in advance.');
 
-    $minDeposit = $hours * MIN_RES_FEE_PER_HOUR;
-    if ($deposit <= 0) $deposit = $minDeposit;
-    if ($deposit < $minDeposit) {
-        throw new AppError('Minimum reservation payment is ₱' . number_format($minDeposit, 2) . ' (₱' . MIN_RES_FEE_PER_HOUR . '/hr × ' . $hours . ' hr).');
-    }
     if (!preg_match('/^[A-Za-z0-9]{6,30}$/', $gcashRef)) {
         throw new AppError('Enter a valid GCash reference number (6–30 letters/numbers) after paying to ' . GCASH_NUMBER . '.');
     }
@@ -74,19 +69,25 @@ function reserve_bike(string $userId, string $bikeId, string $pickupTime, int $h
         if (!$b) throw new AppError('Bicycle not found.');
         if ($b['status'] !== 'available') throw new AppError('Sorry, that bike is already reserved, rented, or under maintenance.');
 
-        $total = $hours * (float)$b['hourly_rate'];
+        $rate       = (float)$b['hourly_rate'];
+        $total      = round($hours * $rate, 2);
+        $minDeposit = round($total * MIN_RES_DOWNPAYMENT_RATE, 2); // 50% downpayment
+
+        if ($deposit <= 0) $deposit = $minDeposit;
+        if ($deposit < $minDeposit) {
+            throw new AppError('Minimum reservation downpayment is 50%: ₱' . number_format($minDeposit, 2) . ' (out of ₱' . number_format($total, 2) . ').');
+        }
         if ($deposit > $total) {
             throw new AppError('Reservation payment cannot exceed the estimated total of ₱' . number_format($total, 2) . '.');
         }
 
-        $rid  = next_id($pdo, 'rentals', 'rental_id', 'RNT');
-        $rate = (float)$b['hourly_rate'];
+        $rid = next_id($pdo, 'rentals', 'rental_id', 'RNT');
         $pdo->prepare("INSERT INTO rentals (rental_id,user_id,bike_id,start_time,due_time,hours_booked,rate_applied,total_amount,status)
                        VALUES (?,?,?,?,?,?,?,?,'reserved')")
             ->execute([$rid, $userId, $bikeId, $startSql, $dueSql, $hours, $rate, $total]);
         $pdo->prepare("UPDATE bicycles SET status = 'reserved' WHERE bike_id = ?")->execute([$bikeId]);
 
-        // Record the GCash reservation deposit in payments table
+        // Record the non-refundable GCash downpayment in payments table
         $pid = next_id($pdo, 'payments', 'payment_id', 'PAY');
         $pdo->prepare("INSERT INTO payments (payment_id,rental_id,processed_by,payment_type,reference_no,amount,paid_at,status)
                        VALUES (?,?,?,'gcash',?,?,NOW(),'pending')")
@@ -110,7 +111,7 @@ function start_reservation(string $rentalId): void {
     });
 }
 
-/** Cancel a pending reservation (by Rider for their own booking, or by Admin). */
+/** Cancel a pending reservation (reservation downpayment is NON-REFUNDABLE). */
 function cancel_reservation(string $rentalId, ?string $riderId = null): void {
     with_tx(db(), function (PDO $pdo) use ($rentalId, $riderId) {
         $st = $pdo->prepare("SELECT rental_id, user_id, bike_id, status FROM rentals WHERE rental_id = ? FOR UPDATE");
@@ -121,7 +122,8 @@ function cancel_reservation(string $rentalId, ?string $riderId = null): void {
 
         $pdo->prepare("UPDATE rentals SET status = 'cancelled' WHERE rental_id = ?")->execute([$rentalId]);
         $pdo->prepare("UPDATE bicycles SET status = 'available' WHERE bike_id = ?")->execute([$r['bike_id']]);
-        $pdo->prepare("UPDATE payments SET status = 'refunded' WHERE rental_id = ? AND status = 'pending'")->execute([$rentalId]);
+        // Non-refundable: mark payment as paid (forfeited) instead of refunded
+        $pdo->prepare("UPDATE payments SET status = 'paid' WHERE rental_id = ? AND status = 'pending'")->execute([$rentalId]);
     });
 }
 
@@ -155,7 +157,6 @@ function settle_return(string $rentalId, string $adminId, string $type, string $
             ->execute([$late, $damage, $total, $condition, $rentalId]);
         $pdo->prepare('UPDATE bicycles SET status = ? WHERE bike_id = ?')->execute([$condition === 'good' ? 'available' : 'maintenance', $r['bike_id']]);
 
-        // If a reservation deposit already exists (because uq_pay_rental is UNIQUE), update it to paid
         $existing = $pdo->prepare("SELECT payment_id FROM payments WHERE rental_id = ? FOR UPDATE");
         $existing->execute([$rentalId]);
         $pay = $existing->fetch();
