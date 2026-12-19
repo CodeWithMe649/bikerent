@@ -5,7 +5,14 @@ $action = post('action') ?: 'rent';
 
 try {
     if ($action === 'reserve') {
-        $id = reserve_bike(post('user_id'), post('bike_id'), post('pickup_time'), (int)post('hours'));
+        $id = reserve_bike(
+            post('user_id'),
+            post('bike_id'),
+            post('pickup_time'),
+            (int)post('hours'),
+            trim(post('gcash_ref')),
+            (float)post('deposit_amount')
+        );
         flash("Reservation $id created.");
     } elseif ($action === 'start_reservation') {
         $rid = post('rental_id');

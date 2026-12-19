@@ -4,11 +4,14 @@ $me = require_role('rider'); $pdo = db();
 $st = $pdo->prepare("SELECT SUM(status='active') active, SUM(status='returned') done, SUM(status='reserved') reserved FROM rentals WHERE user_id = ?");
 $st->execute([$me['user_id']]); $s = $st->fetch();
 
-$resStmt = $pdo->prepare("SELECT r.rental_id, r.bike_id, r.start_time, r.due_time, r.hours_booked, r.total_amount, b.model, b.color
-                          FROM rentals r JOIN bicycles b ON b.bike_id = r.bike_id
-                          WHERE r.user_id = ? AND r.status = 'reserved' LIMIT 1");
+$resStmt = $pdo->prepare("SELECT r.rental_id, r.bike_id, r.start_time, r.due_time, r.hours_booked, r.total_amount, b.model, b.color, p.reference_no, p.amount AS deposit_paid
+                          FROM rentals r
+                          JOIN bicycles b ON b.bike_id = r.bike_id
+                          LEFT JOIN payments p ON p.rental_id = r.rental_id
+                          WHERE r.user_id = ? AND r.status = 'reserved'
+                          ORDER BY r.start_time ASC");
 $resStmt->execute([$me['user_id']]);
-$myRes = $resStmt->fetch();
+$myReservations = $resStmt->fetchAll();
 
 $free = (int)$pdo->query("SELECT COUNT(*) FROM bicycles WHERE status='available'")->fetchColumn();
 $bikes = $pdo->query("SELECT bike_id, brand, model_name, model, category, color, photo, hourly_rate, late_fee_per_hour FROM bicycles WHERE status='available' ORDER BY bike_id DESC")->fetchAll();
@@ -27,13 +30,20 @@ rider_open('index.php', 'Browse Bikes'); ?>
   </div>
 </section>
 
-<?php if ($myRes): ?>
+<?php foreach ($myReservations as $myRes): ?>
 <section class="hero" style="margin-top:16px;border:1px solid var(--am)">
   <div class="row sb">
     <div>
       <div class="mono c-am">PENDING RESERVATION · <?= h($myRes['rental_id']) ?></div>
       <h3 style="margin-top:4px"><?= h($myRes['model']) ?> (<?= h($myRes['bike_id']) ?> · <?= h($myRes['color']) ?>)</h3>
-      <p class="mut" style="margin-top:4px">Pickup: <b><?= date('M j, Y · g:i A', strtotime($myRes['start_time'])) ?></b> · Duration: <b><?= (int)$myRes['hours_booked'] ?> hr(s)</b> · Est. Total: <b><?= peso($myRes['total_amount']) ?></b></p>
+      <p class="mut" style="margin-top:4px">
+        Pickup: <b><?= date('M j, Y · g:i A', strtotime($myRes['start_time'])) ?></b> ·
+        Duration: <b><?= (int)$myRes['hours_booked'] ?> hr(s)</b> ·
+        Est. Total: <b><?= peso($myRes['total_amount']) ?></b>
+        <?php if (!empty($myRes['reference_no'])): ?>
+          · GCash Deposit: <b><?= peso($myRes['deposit_paid']) ?></b> (Ref: <code><?= h($myRes['reference_no']) ?></code>)
+        <?php endif; ?>
+      </p>
     </div>
     <form method="post" action="<?= BASE ?>/rider/rent.php" onsubmit="return confirm('Cancel this reservation?');">
       <?= csrf_field() ?>
@@ -43,7 +53,7 @@ rider_open('index.php', 'Browse Bikes'); ?>
     </form>
   </div>
 </section>
-<?php endif; ?>
+<?php endforeach; ?>
 
 <section class="cat" id="catalog">
   <div><h3>Available Bikes</h3><span class="mut">Choose any available bike below to rent now or reserve ahead</span></div>
@@ -73,17 +83,38 @@ rider_open('index.php', 'Browse Bikes'); ?>
 <dialog id="rentDlg"><h2>Book <span id="rentName"></span></h2>
   <form method="post" action="<?= BASE ?>/rider/rent.php" id="rentForm"><?= csrf_field() ?><input type="hidden" name="bike_id">
     <label class="field"><span>Booking Type</span>
-      <select name="action" id="bookMode" onchange="document.getElementById('pickupWrap').hidden = (this.value !== 'reserve'); document.getElementById('bookSubmitBtn').textContent = (this.value === 'reserve' ? 'Confirm Reservation' : 'Confirm & Start Ride');">
+      <select name="action" id="bookMode" onchange="toggleReserveUI()">
         <option value="rent">Rent Now (Start riding immediately)</option>
-        <option value="reserve">Reserve for Later (Schedule pickup)</option>
+        <option value="reserve">Reserve for Later (GCash deposit required)</option>
       </select>
     </label>
     <label class="field" id="pickupWrap" hidden><span>Pickup Date &amp; Time</span>
       <input type="datetime-local" name="pickup_time" value="<?= h($defaultPickup) ?>">
     </label>
-    <label class="field"><span>How long would you like to ride?</span><select name="hours"><?php foreach ([1,2,3,4,5,6,8,10,12] as $h): ?><option value="<?= $h ?>"><?= $h ?> hour<?= $h > 1 ? 's' : '' ?></option><?php endforeach; ?></select></label>
-    <p>Estimated total: <b id="rentTotal"></b> <span class="mut">(Pay at the station when you return. Returning late adds an hourly overtime fee.)</span></p>
-    <div class="row"><button class="btn amber" id="bookSubmitBtn">Confirm &amp; Start Ride</button><button type="button" class="btn light" data-close>Cancel</button></div></form></dialog>
+    <label class="field"><span>How long would you like to ride?</span>
+      <select name="hours" id="rentHours" onchange="toggleReserveUI()">
+        <?php foreach ([1,2,3,4,5,6,8,10,12] as $h): ?><option value="<?= $h ?>"><?= $h ?> hour<?= $h > 1 ? 's' : '' ?></option><?php endforeach; ?>
+      </select>
+    </label>
+
+    <div id="gcashWrap" hidden style="padding:12px;border:1px solid var(--am);border-radius:8px;margin-bottom:12px;background:rgba(245,158,11,0.08)">
+      <div class="mono c-am" style="margin-bottom:4px">GCASH RESERVATION PAYMENT</div>
+      <p style="margin:0 0 8px;font-size:14px">
+        Send at least <b id="minDepositTxt">₱100.00</b> (₱<?= MIN_RES_FEE_PER_HOUR ?>/hr × hours) to:<br>
+        GCash Number: <b style="font-size:16px"><?= GCASH_NUMBER ?></b>
+      </p>
+      <label class="field"><span>Reservation Payment Amount (₱)</span>
+        <input type="number" step="0.01" name="deposit_amount" id="depositInput" placeholder="e.g., 100">
+      </label>
+      <label class="field"><span>GCash Reference Number</span>
+        <input type="text" name="gcash_ref" id="gcashRefInput" placeholder="Enter 6–30 digit GCash reference no." pattern="[A-Za-z0-9]{6,30}">
+      </label>
+    </div>
+
+    <p>Estimated total: <b id="rentTotal"></b> <span class="mut">(Max <?= MAX_BIKES_PER_RIDER ?> active/reserved bikes per account.)</span></p>
+    <div class="row"><button class="btn amber" id="bookSubmitBtn">Confirm &amp; Start Ride</button><button type="button" class="btn light" data-close>Cancel</button></div>
+  </form>
+</dialog>
 
 <dialog id="reportDlg"><h2>Report a Bike Problem</h2>
   <form method="post" action="<?= BASE ?>/rider/report.php"><?= csrf_field() ?>
@@ -92,4 +123,20 @@ rider_open('index.php', 'Browse Bikes'); ?>
     <label class="field"><span>How urgent is it?</span><select name="severity"><option value="low">Low – minor issue</option><option value="medium">Medium – needs attention</option><option value="high">High – unsafe to ride</option></select></label></div>
     <label class="field"><span>Tell us what happened</span><textarea name="description" rows="3" maxlength="255" required placeholder="Briefly describe the problem…"></textarea></label>
     <div class="row"><button class="btn amber">Submit Report</button><button type="button" class="btn light" data-close>Cancel</button></div></form></dialog>
+
+<script>
+function toggleReserveUI() {
+  const isRes = document.getElementById('bookMode').value === 'reserve';
+  const hrs = parseInt(document.getElementById('rentHours').value || '1', 10);
+  const minDep = hrs * <?= MIN_RES_FEE_PER_HOUR ?>;
+  document.getElementById('pickupWrap').hidden = !isRes;
+  document.getElementById('gcashWrap').hidden = !isRes;
+  document.getElementById('gcashRefInput').required = isRes;
+  document.getElementById('depositInput').required = isRes;
+  document.getElementById('depositInput').min = minDep;
+  document.getElementById('depositInput').value = minDep.toFixed(2);
+  document.getElementById('minDepositTxt').textContent = '₱' + minDep.toFixed(2);
+  document.getElementById('bookSubmitBtn').textContent = isRes ? 'Confirm Reservation' : 'Confirm & Start Ride';
+}
+</script>
 <?php rider_close();
